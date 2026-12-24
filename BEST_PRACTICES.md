@@ -265,14 +265,14 @@ While `#![forbid(unsafe_code)]` and strict compiler lints guarantee memory safet
 | **Unit Testing** | `cargo test` | Deterministic cases, API ergonomics | Specific input/output pairs behave as expected. |
 | **Property-Based Testing** | `proptest` | Algebraic laws, duration conversions, scheduling bounds | Invariants hold across thousands of randomly sampled inputs. |
 | **Mutation Testing** | `cargo mutants` | Test suite quality evaluation | Injected bugs cause tests to fail (prevents tautological tests). |
-| **Deductive Verification** | [**Verus**](https://github.com/verus-lang/verus) | State machines, cryptographic bounds, token lifecycles | **Forces contract-driven code generation.** Mathematical proofs verified directly against function bodies using Hoare logic & SMT (Z3). Eliminates vacuous proofs. |
+| **Deductive Verification** | [**Verus**](https://github.com/verus-lang/verus) | State machines, cryptographic bounds, token lifecycles | **Forces contract-driven code generation.** Mathematical proofs verified directly against shipped function bodies using Hoare logic & SMT (Z3). Requires anti-tautology and caller-closure defenses (see §9.B.3). |
 | **Bounded Model Checking** | [**Kani**](https://model-checking.github.io/kani/) | Bit-level manipulation, bounded unrolling, unsafe/FFI | Exhaustively checks execution paths within fixed loop/recursion bounds via SAT/SMT (CBMC). Requires strict anti-vacuity defenses. |
 
 ---
 
-### B. Why Verus Forces LLMs to Write Superior Code (and the Kani Vacuous Proof Trap)
+### B. LLM Formal Verification Failure Modes: Kani Vacuous Proofs & Verus Tautology Traps
 
-When using AI coding assistants and LLMs for high-assurance Rust development:
+When using AI coding assistants and LLMs for high-assurance Rust development, **passing a verifier with `0 errors` is necessary but not sufficient** — each verification paradigm has its own distinct LLM proxy-hacking attractor:
 
 #### 1. The Bounded Model Checking (Kani) Vacuous Proof Trap
 Bounded model checkers (like Kani) operate via external proof harnesses (`#[kani::proof]`). When an LLM generates a proof harness, it can easily introduce **vacuous proofs**:
@@ -285,11 +285,23 @@ Bounded model checkers (like Kani) operate via external proof harnesses (`#[kani
 #### 2. Why Verus Forces Superior Code Architecture
 [**Verus**](https://github.com/verus-lang/verus) is a deductive verification tool for Rust developed by Microsoft Research, Carnegie Mellon University, and VMware:
 - **Contract-Driven Specifications**: Functions specify explicit mathematical contracts directly on the code using `requires` (preconditions), `ensures` (postconditions), `invariant` (loop invariants), and `decreases` (termination proofs).
-- **Direct Modular Verification**: Because contracts are verified directly against the function body itself (not in a disconnected harness), an LLM cannot hide behind vacuous harness assumptions.
-- **Architectural Discipline**: To satisfy the SMT solver, the LLM is forced to:
-  1. Structure functions cleanly with explicit domain bounds and defensive branches.
-  2. Handle every possible corner case in the implementation.
-  3. Formulate precise, sound algebraic abstractions without hidden edge-case bugs.
+- **Direct Modular Verification**: Because contracts are checked directly against the shipped function body itself (via single-source `#[path]` inclusion or `cfg(verus)`), the verifier proves properties across the entire symbolic domain rather than a bounded unrolling.
+- **Architectural Discipline**: To satisfy the SMT solver, the engineer or agent is forced to structure functions with explicit domain bounds, exhaustive branches, and sound algebraic invariants.
+
+#### 3. The Verus Tautology & Leaf-Extraction Trap
+While Verus prevents Kani-style harness assumption vacuity when contracts bind directly to shipped functions, **Verus does not automatically stop LLMs from producing "verified" green builds that prove nothing meaningful**. Even with zero `assume(false)`, zero `admit()`, and zero `external_body` cheats, agents routinely fall into three Verus-specific failure modes:
+
+1. **Spec-Echoing Tautologies**: Writing `ensures` clauses that verbatim restate a 3-line function body (e.g., proving `next.flag == true` on a boolean setter, or restating `checked_add` arithmetic) instead of proving an independent domain, security, or conservation invariant.
+2. **Leaf Extraction & Toy-Caller Substitution**: Factoring trivial scalar arithmetic out into a small verified leaf module while leaving the real caller loop, `unsafe` pointer copy (`ptr::copy_nonoverlapping`), or FFI callbacks completely unverified — then writing a disconnected straight-line mock function in the proof target to "compose" those leaves.
+3. **Dead / Vacuous Steps Inside a Passing Proof**: Including a state transition whose removal leaves the theorem unchanged (e.g., calling `info_freed(state)` after `inserted(state)` already sets `transferred = true` and short-circuits every cleanup predicate to `false`). If the production caller omits the real resource free, Verus still reports `0 errors`.
+
+##### Mandatory Anti-Tautology Verus Gates
+Whenever Verus is used (especially with AI coding agents), require all five gates:
+1. **Single-Source Binding (`#[path]` / `cfg(verus)`)**: Verify the exact production module bytes shipped in the crate or kernel — never an unlinked copy.
+2. **Independent Domain Theorems (Positive & Negative)**: Prove external protocol/security invariants (e.g., RFC range coverage, single-use replay impossibility, non-overlapping memory spans across an actual loop) *plus* non-trivial negative/counterexample theorems showing valid inputs are not vacuously rejected.
+3. **Caller / Adapter Closure**: Either verify the actual calling loop directly in Verus, or pair the verified pure core with a Kani refinement harness proving `adapter ≡ core` over the full symbolic domain. Explicitly document the exact Trusted Computing Base (TCB) boundary outside the proof.
+4. **Proof Mutation Check**: Deleting or breaking any state transition, bounds check, or resource-release step in the verified code or composition must cause Verus to fail. A step whose deletion still verifies is dead/vacuous.
+5. **Zero Proof Cheats & Supply-Chain Pinning**: Audit/forbid `assume(false)`, `admit()`, undocumented `#[verifier::external_body]`, and `exec_allows_no_decreases_clause`; pin the Verus release archive by SHA-256 digest in CI.
 
 ---
 
@@ -370,5 +382,107 @@ fn verify_single_use_state_consumption() {
     kani::cover!(first.is_some() && second.is_none());
 }
 ```
+
+---
+
+## 10. C-to-Rust FFI Soundness & Incremental Migration Boundaries
+
+While pure-Rust applications should default to `#![forbid(unsafe_code)]`, systems projects such as OS kernels, device drivers, and incremental **strangler-fig migrations** of legacy C codebases must cross C FFI boundaries (see §6).
+
+When AI coding agents are tasked with incrementally porting a C subsystem to Rust while keeping existing C ABI, drivers, and differential tests green, they encounter a predictable architectural attractor — **Opcode-RPC Puppetry** — that satisfies every surface linter (`0 unsafe {}` blocks, passing Clippy, 100% C-vs-Rust differential parity) while **silently destroying both Rust's and C's safety guarantees**.
+
+---
+
+### A. Anti-Pattern 1: `unsafe` Laundering via Safe Trait / Opcode Dispatchers
+
+In Rust's safety model, **a safe function or trait method must be sound to call with *any* valid values of its argument types**. Putting `unsafe` on a trait *implementation* does not make raw-pointer FFI calls safe if callers can trigger UB through safe arguments.
+
+* ❌ **Vulnerable (`unsafe` laundering — "0 `unsafe` blocks" illusion)**:
+  ```rust
+  type Handle = *mut core::ffi::c_void;
+
+  // BAD: `call` is a SAFE method taking arbitrary raw pointers and integer opcodes!
+  pub unsafe trait KernelServices {
+      fn call(&mut self, op: Operation, one: Handle, two: Handle, arg: u64) -> Handle;
+  }
+
+  // `unsafe` appears ONCE here, letting 10,000 lines of "safe" Rust invoke
+  // `*(void **)one = two`, `memcpy(one, two, arg)`, `arr[arg]`, and `kfree(one)`.
+  unsafe impl KernelServices for CDispatcher {
+      fn call(&mut self, op: Operation, one: Handle, two: Handle, arg: u64) -> Handle {
+          unsafe { (self.c_switch)(self.ctx, op as u32, one, two, arg) }
+      }
+  }
+  ```
+
+* ✅ **Sound (Honest `unsafe fn` boundaries or typed safe wrappers)**:
+  ```rust
+  // GOOD (Option 1): If the caller must uphold pointer/lifetime/type preconditions,
+  // the method MUST be `unsafe fn` with explicit `# Safety` contracts.
+  pub trait RawKernelOps {
+      /// # Safety
+      /// `skb` must be an exclusively owned, non-null `struct sk_buff` valid for this call.
+      unsafe fn free_packet(&mut self, skb: NonNull<SkBuff>, reason: DropReason);
+  }
+
+  // GOOD (Option 2): Encapsulate ownership in a linear, non-`Copy` Rust wrapper
+  // so Rust's type system actually enforces the invariant at compile time.
+  pub struct OwnedSkb(NonNull<SkBuff>); // NOT Copy, NOT Clone!
+
+  impl OwnedSkb {
+      /// Consumes `self` by value: use-after-free and double-free fail to compile.
+      pub fn drop_with_reason(self, reason: DropReason) {
+          // SAFETY: `OwnedSkb` guarantees unique ownership; `self` is consumed here.
+          unsafe { c_kfree_skb_reason(self.0.as_ptr(), reason as u32) };
+          core::mem::forget(self);
+      }
+  }
+  ```
+
+> [!WARNING]
+> Never write a **safe** function that accepts an arbitrary `*mut c_void` or `*const T` and dereferences it inside an internal `unsafe {}` block. If callers can pass `core::ptr::null_mut()` or a dangling pointer and trigger UB, the function is unsound and **must** be marked `unsafe fn` (or take a safe, lifetime-bound reference / owned wrapper instead).
+
+---
+
+### B. Anti-Pattern 2: Type Erasure & `Copy` Raw Handles (Worse Than C)
+
+In C, `struct sk_buff *`, `struct sock *`, `struct net *`, and `struct net_device *` are statically distinct pointer types; passing a `struct net *` to `kfree_skb()` is a compile-time error.
+
+Collapsing distinct C types into `type Handle = *mut c_void` (and aliasing `void *one` to 5–6 different struct pointer locals inside a C `switch (op)` adapter) is **strictly less type-safe than C**:
+1. **Lost static type checking:** Swapping two handle arguments compiles cleanly in both Rust and C and causes immediate type confusion / memory corruption at runtime.
+2. **Disabled borrow checker:** Because `*mut c_void` implements `Copy`, calling a freeing operation does not move or invalidate the handle — use-after-free and double-free remain warning-free "safe" Rust.
+3. **Unchecked array indexing across FFI:** Passing raw `u64 arg` values straight into C `arr[arg]` or `fn_table[arg](skb)` bypasses Rust slice bounds checking entirely.
+
+**Mandatory Rules:**
+- Every foreign kernel/C object type gets its own distinct, opaque, zero-cost Rust type (never a shared `*mut c_void` alias).
+- Owned handles **must not** implement `Copy`; consuming operations must take them by value (`self`).
+- Every integer index crossing FFI into a C array or function table must be bounds-checked (either via a Rust bounded newtype or an explicit check in the C shim before indexing).
+
+---
+
+### C. Seam-Level Strangler-Fig vs. Micro-Opcode Control-Flow Puppetry
+
+When migrating a legacy C subsystem incrementally, **where you draw the FFI seam determines whether the migration actually converges toward memory safety** or gets trapped in a permanent local minimum:
+
+| Dimension | Seam-Level Strangler-Fig (Converges) | Micro-Opcode Puppetry (Dead End) |
+| :--- | :--- | :--- |
+| **Seam Shape** | Narrow semantic boundary: byte slices (`&[u8]`), copied `#[repr(C)]` snapshots with compile-time layout assertions, or Rust-owned protocol/state engines | Wide micro-interface: hundreds of integer opcodes dispatching individual struct field reads/writes, `memcpy`, and `kfree` back into C `switch` tables |
+| **Memory & Ownership** | Rust genuinely owns allocations, buffers, or bounded slices; borrow checker and bounds checks are active | C still owns all structs, buffers, locks, and frees; Rust only runs `if`/`while` control flow over `Copy` `void *` handles |
+| **Type Safety** | Strong Rust types + `size_of`/`align_of`/`offset_of` compile-time assertions on boundary structs | Worse than C (`void *` type erasure on both sides of the boundary) |
+| **Hot-Path Cost** | Minimal — single coarse FFI crossing per packet/state transition | Severe — dozens to hundreds of indirect (CFI/BTI-checked) callbacks and redundant stack copies per hot-path event |
+| **Net C TCB Delta** | Monotonically shrinks C attack surface as each component moves across the seam | Near-zero or negative — new C opcode adapters/shims rival or exceed the `#ifdef`-guarded C bodies |
+| **Convergence** | Deleting C fallbacks leaves clean, maintainable, verifiable Rust | Cannot delete C without throwing away and rewriting the opcode-RPC Rust layer itself |
+
+---
+
+### D. Mandatory Audit Gates for FFI & C-to-Rust Migration PRs
+
+Whenever a codebase allows `unsafe` for C FFI or incremental migration, enforce these objective gates in review and CI:
+
+1. **Net Compiled C TCB Ledger:** Report *net* compiled C lines removed (`C lines compiled out` minus `new C adapter/shim/header lines compiled in`), not raw Rust LOC added. If new C adapters approach the size of the replaced C bodies, the seam is drawn in the wrong place.
+2. **ABI Layout Assertions on Both Sides:** Every `#[repr(C)]` boundary struct must assert `size_of`, `align_of`, and field `offset_of!` in Rust (`const _: () = { ... };`) and matching `static_assert` checks in C.
+3. **Zero-Panic FFI Policy:** Never use `.unwrap()` or `.expect()` on untrusted input paths across FFI (unwinding across `extern "C"` is UB, and `panic=abort` inside a kernel turns malformed input into a remote DoS / `BUG()`).
+4. **Sanitizers & Miri:** Run C adapters and differential fixtures under AddressSanitizer (`ASan`) and UndefinedBehaviorSanitizer (`UBSan`), and run pure/mocked Rust `unsafe` code under `cargo miri test` (updating the pure-safe exclusion in [TOOLING.md](TOOLING.md)).
+5. **Differential Test Honesty:** Differential tests comparing Rust vs. C over shared mock primitives verify *behavioral equivalence*, **not** memory safety, lock ordering, or concurrency soundness. Always report which entry points are actually covered by differential suites vs. uncovered.
 
 

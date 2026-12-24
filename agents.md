@@ -21,8 +21,13 @@ When working in this repository:
 
 To preserve the extreme quality of this project, you **must** strictly adhere to the following rules:
 
-### 1. Zero Unsafe Code
-The crate root ([`src/lib.rs`](src/lib.rs)) enforces `#![forbid(unsafe_code)]`. Never attempt to use `unsafe`, weaken this attribute, or introduce dependencies that circumvent compiler safety guarantees.
+### 1. Zero Unsafe Code (and FFI Soundness Rules When `unsafe` Is Unavoidable)
+The crate root ([`src/lib.rs`](src/lib.rs)) enforces `#![forbid(unsafe_code)]`. Never attempt to use `unsafe`, weaken this attribute, or introduce dependencies that circumvent compiler safety guarantees in this repository or any pure-safe crate.
+
+When applying this blueprint to **kernel, driver, or C-to-Rust migration codebases** where C FFI requires `unsafe` (see [`BEST_PRACTICES.md` §10](BEST_PRACTICES.md#10-c-to-rust-ffi-soundness--incremental-migration-boundaries)):
+- **No `unsafe` laundering**: Never expose a *safe* function or safe trait method taking arbitrary raw pointers (`*mut c_void`) or opcode integers that perform unchecked dereferences, `memcpy`, array indexing, or `free` in C. Either mark the function `unsafe fn` with explicit `# Safety` invariants or wrap distinct, non-`Copy`, lifetime-bound Rust types that enforce invariants by construction.
+- **No `void *` type erasure**: Never collapse distinct C pointer types into a shared `Copy` `Handle = *mut c_void`.
+- **Seam-level migration over opcode puppetry**: Cut narrow semantic FFI seams (byte slices, `#[repr(C)]` snapshots with compile-time layout assertions, or Rust-owned state machines) that measurably reduce the *net compiled C TCB* — do not transliterate C control flow into Rust over hundreds of C field-access opcodes.
 
 ### 2. Zero Production Panics
 - **Banned in production**: `.unwrap()`, `.expect()`, `panic!`, `todo!`, `unimplemented!`.
@@ -64,7 +69,9 @@ Whenever you introduce a new feature or modify existing logic:
 2. **Doc-Tests**: All public functions and structs must include runnable doc-tests (`cargo test --doc`).
 3. **Property Tests**: If manipulating time, intervals, or state transformations, add a `proptest!` block in [`tests/property_tests.rs`](tests/property_tests.rs).
 4. **Mutation Testing**: Ensure any logic assertions are tight enough that `cargo mutants` cannot introduce undetected mutations.
-5. **Formal Verification (Verus / Kani)**: For cryptographic, state-machine, or single-use token logic, write formal specifications. Use **Verus** for contract-driven deductive verification (`requires`, `ensures`). If writing Kani model checking harnesses (`#[kani::proof]`), **never write unreached/vacuous assumptions** — always add `kani::cover!()` reachability checks and verify with mutation tests.
+5. **Formal Verification (Verus / Kani)**: For cryptographic, state-machine, or single-use token logic, write formal specifications.
+   - **Verus anti-tautology rules**: Bind proofs directly to the shipped production source (`#[path]` / `cfg(verus)`), never an unlinked copy. Prove independent domain/security invariants (not verbatim restatements of 3-line setters or `checked_add` leaves while leaving the real caller loop or `unsafe` copy unverified). Ban proof cheats (`assume(false)`, `admit()`, undocumented `external_body`, `exec_allows_no_decreases_clause`), close the adapter-to-core seam, and confirm that mutating or deleting any verified step breaks verification.
+   - **Kani anti-vacuity rules**: When writing Kani model checking harnesses (`#[kani::proof]`), **never write unreached/vacuous assumptions** — always add `kani::cover!()` reachability checks and verify with mutation tests.
 
 ---
 
