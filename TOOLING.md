@@ -45,14 +45,17 @@ Use these commands to run quality checks on your local machine:
 For mission-critical components, cryptographic encoders, or security-sensitive state machines, incorporate formal verification:
 
 ### `verus` (Deductive Formal Verification Engine) — *Recommended for LLMs*
-* **What it is**: [Verus](https://github.com/verus-lang/verus) is a deductive verification framework for Rust (Microsoft Research / CMU / VMware) powered by the Z3 SMT solver. It verifies mathematical specifications (`requires`, `ensures`, `invariant`, `decreases`, `ghost`) directly against function bodies.
+* **What it is**: [Verus](https://github.com/verus-lang/verus) is a deductive verification framework for Rust (Microsoft Research / CMU / VMware) powered by the Z3 SMT solver. It verifies mathematical specifications (`requires`, `ensures`, `invariant`, `decreases`, `ghost`) directly against shipped function bodies.
 * **Why it is Recommended for AI/LLM Development**:
-  - Verus **forces LLMs to write superior code** because pre/post-conditions are checked modularly against the actual implementation rather than in external test harnesses.
-  - **Eliminates vacuous proofs**: Unlike model checking harnesses where an LLM can inadvertently write contradictory assumptions (`assume(false)`), Verus checks the code itself against its mathematical contract.
+  - Verus **forces LLMs to write superior code** when contracts bind directly to the shipped production implementation (via `#[path]` single-source inclusion or `cfg(verus)`) rather than an unlinked model copy.
+  - Verifies invariants across the full symbolic domain rather than a fixed loop unrolling bound.
+* **Important LLM Caveat (Tautology & Leaf-Extraction Trap)**:
+  - Even without `assume(false)` or `external_body` cheats, LLMs can produce vacuous green Verus runs (`0 errors`) by (1) writing `ensures` clauses that merely echo trivial 3-line setters or `checked_add` wrappers verbatim, (2) extracting trivial scalar leaves while leaving the real caller loop / `unsafe` pointer copy unverified behind a toy mock composition, or (3) including dead proof steps whose deletion still passes Z3.
+  - **Mandatory Policy**: Bind proofs to shipped source bytes, pin the Verus release archive by SHA-256, prove independent domain/security theorems (including negative counterexamples), close the adapter-to-core boundary (directly or with Kani refinement), and verify that mutating/deleting any step in the verified logic breaks the proof.
 * **When to use**:
   - Proving single-use token consumption and replay prevention in state stores.
-  - Proving exact cryptographic challenge transformations (PKCE S256, DPoP thumbprints).
-  - Proving absence of state corruption across concurrent, sharded data structures.
+  - Proving exact cryptographic challenge transformations (PKCE S256, DPoP thumbprints) and RFC range/protocol invariants.
+  - Proving absence of state corruption across concurrent, sharded data structures or parser loops.
 
 ### `cargo-kani` (Bounded Model Checker)
 * **What it is**: [Kani](https://model-checking.github.io/kani/) is a bounded model checker developed by Amazon / AWS using CBMC and SMT solving.
@@ -69,8 +72,8 @@ For mission-critical components, cryptographic encoders, or security-sensitive s
 We evaluated the following tools but chose not to incorporate them into the default standard CI loop for the reasons detailed below:
 
 ### `miri` (MIR Interpreter)
-* **Rationale for Exclusion**: Miri checks for undefined behavior (UB) and memory aliasing violations. Since we enforce `#![forbid(unsafe_code)]`, the compiler already guarantees safe memory operations. While Miri can catch deadlocks, it runs code thousands of times slower, making it impractical for standard CI/CD loops.
-* **When to use**: Run it manually (`cargo miri test`) if unsafe code is ever allowed in the future.
+* **Rationale for Exclusion**: Miri checks for undefined behavior (UB) and memory aliasing violations. Since this reference crate enforces `#![forbid(unsafe_code)]`, the compiler already guarantees safe memory operations, and Miri runs thousands of times slower than native execution.
+* **When to use (Mandatory for FFI / `unsafe` crates)**: Whenever a project permits `unsafe` code or C-to-Rust FFI boundaries (see [`BEST_PRACTICES.md` §10](BEST_PRACTICES.md#10-c-to-rust-ffi-soundness--incremental-migration-boundaries)), running `cargo miri test` on pure/mocked `unsafe` modules alongside `ASan`/`UBSan` on C adapters becomes mandatory — not optional.
 
 ### `cargo-tarpaulin` (Alternative Coverage)
 * **Rationale for Exclusion**: Tarpaulin is a line-coverage tool that relies on Linux-specific `ptrace` system calls. This makes it platform-dependent and prone to crashing in Docker containers or containerized CI agents. `cargo-llvm-cov` is preferred as it is cross-platform, faster, and provides LLVM source-level accuracy.

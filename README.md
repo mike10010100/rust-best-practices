@@ -35,6 +35,8 @@ Whether you are a human engineer architecting mission-critical services or an AI
 | **Panic-Proof Worker Isolation** | Unhandled task panics taking down the runtime loop | [`src/scheduler.rs`](src/scheduler.rs#L445-L475) (`AssertUnwindSafe` + `catch_unwind`) |
 | **Zero-Cost Async Traits** | Unnecessary dynamic heap allocations (`Box<dyn Future>`) | [`src/store.rs`](src/store.rs#L13-L24) (Desugared `impl Future + Send`) |
 | **Structured Error Bubbling** | Silent failures and uninformative strings | [`src/error.rs`](src/error.rs#L9-L48) (Typed enum with `thiserror`) |
+| **Anti-Tautology Formal Verification** | Vacuous Kani harnesses & Verus leaf-extraction/tautology proofs | [`BEST_PRACTICES.md` §9](BEST_PRACTICES.md#9-formal-verification--mathematical-invariant-proving) |
+| **FFI Soundness & Seam Migration** | `unsafe` laundering, `void *` type erasure & opcode-RPC puppetry | [`BEST_PRACTICES.md` §10](BEST_PRACTICES.md#10-c-to-rust-ffi-soundness--incremental-migration-boundaries) |
 
 For in-depth explanations, trade-off analyses, and anti-pattern breakdowns, read **[BEST_PRACTICES.md](BEST_PRACTICES.md)**.
 
