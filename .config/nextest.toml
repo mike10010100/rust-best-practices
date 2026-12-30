@@ -8,3 +8,8 @@ retries = 2
 
 # Fail the test run immediately if any test fails (fail-fast behavior)
 fail-fast = true
+
+[profile.mutants]
+# Mutation runs expect tests to fail when killing mutants; skip retries.
+retries = 0
+fail-fast = true

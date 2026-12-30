@@ -19,7 +19,7 @@ The following tools and configurations are active in the codebase and run automa
 ### Testing & Verification
 * **[`cargo-nextest`](.config/nextest.toml)**: A modern, process-isolated test runner. Configured with a `retries = 2` profile to handle minor async scheduling delays and keep CI pipelines stable under heavy load.
 * **[`proptest`](tests/property_tests.rs)**: Property-based testing framework. Generates 500+ random variations of input durations and schedules to verify that type conversions and job scheduling boundaries are mathematically sound.
-* **[`cargo-mutants`](mutants.toml)**: Mutation testing framework. Automatically injects logical bugs into our source code to verify that our tests actually fail when code is modified. Configured to run using `nextest` and ignore test files.
+* **[`cargo-mutants`](.cargo/mutants.toml)**: Mutation testing framework. Automatically injects logical bugs into our source code to verify that our tests actually fail when code is modified. Configured to run using `nextest` and ignore test files.
 * **`cargo-llvm-cov`**: Generates source-based line and branch coverage using LLVM compiler instrumentation.
 
 ---

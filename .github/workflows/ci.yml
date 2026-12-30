@@ -44,17 +44,18 @@ jobs:
       - name: Security Vulnerability Scan (cargo-audit)
         run: cargo audit
 
-      - name: Run Test Suite (cargo-nextest)
-        run: cargo nextest run --all-features
+      - name: Run Test Suite & Enforce >= 95% Coverage (nextest + llvm-cov)
+        run: |
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov nextest --all-features --workspace --lcov --output-path lcov.info
+          cargo llvm-cov report --fail-under-lines 95
 
       - name: Run Documentation Tests
         run: cargo test --doc
 
-      - name: Generate Code Coverage (cargo-llvm-cov)
-        run: cargo llvm-cov --all-features --workspace --fail-under-lines 95 --lcov --output-path lcov.info
-
-
       - name: Run Mutation Testing Smoke Test (cargo-mutants)
+        env:
+          NEXTEST_PROFILE: mutants
         run: |
           # Run a quick smoke test of cargo-mutants limited to a single file
           # to keep CI speed high while verifying test effectiveness.
