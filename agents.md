@@ -86,14 +86,17 @@ cargo fmt --all -- --check
 # 2. Check strict clippy rules (must have 0 warnings)
 cargo clippy --all-targets --all-features -- -D warnings
 
-# 3. Run all tests
-cargo test
+# 3. Run all unit, integration, and property tests via nextest
+cargo nextest run --all-targets --all-features
 
-# 4. Run all documentation tests
+# 4. Run all documentation tests (nextest does not execute doctests)
 cargo test --doc
 
-# 5. (Optional / recommended if available) Isolated process tests
-cargo nextest run
+# 5. Single-pass coverage gate (mirrors .github/workflows/ci.yml)
+cargo llvm-cov clean --workspace
+cargo llvm-cov nextest --all-features --workspace --lcov --output-path lcov.info
+cargo llvm-cov report --fail-under-lines 95
+rm -f lcov.info
 
 # 6. Dependency security & policy scan
 cargo deny check
