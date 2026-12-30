@@ -60,7 +60,7 @@ graph TD
 1. **`cargo-nextest`**: Process-isolated test runner with automated retries for timing-sensitive async tests ([`.config/nextest.toml`](.config/nextest.toml)).
 2. **Runnable Doc-Tests**: Every public function and struct includes executable, tested doc-comments (`cargo test --doc`).
 3. **`proptest`**: Generates 500+ randomized parameter variations to mathematically prove scheduling intervals and conversions ([`tests/property_tests.rs`](tests/property_tests.rs)).
-4. **`cargo-mutants`**: Injects synthetic mutations into business logic to verify assertions catch real regressions ([`mutants.toml`](mutants.toml)).
+4. **`cargo-mutants`**: Injects synthetic mutations into business logic to verify assertions catch real regressions ([`.cargo/mutants.toml`](.cargo/mutants.toml)).
 5. **`cargo-llvm-cov`**: Measures LLVM line/branch coverage with strict failure thresholds.
 6. **`cargo-deny` & `cargo-audit`**: Automatically enforces license policies, bans duplicate crate versions, and scans for security CVEs ([`deny.toml`](deny.toml)).
 
@@ -71,6 +71,8 @@ For full tooling setups, CLI recipes, and CI configuration, see **[TOOLING.md](T
 ## 📂 Repository Structure
 
 ```text
+├── .cargo/
+│   └── mutants.toml          # cargo-mutants mutation testing rules
 ├── .config/
 │   └── nextest.toml          # cargo-nextest isolation & retry configuration
 ├── .github/workflows/
@@ -91,8 +93,7 @@ For full tooling setups, CLI recipes, and CI configuration, see **[TOOLING.md](T
 ├── TOOLING.md                # QA toolchain documentation and usage
 ├── agents.md                 # AI agent development contract & quality invariants
 ├── Cargo.toml                # Crate manifest and dependency configuration
-├── deny.toml                 # cargo-deny license and ban policy rules
-└── mutants.toml              # cargo-mutants mutation testing rules
+└── deny.toml                 # cargo-deny license and ban policy rules
 ```
 
 ---

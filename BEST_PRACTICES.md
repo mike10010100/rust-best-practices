@@ -164,7 +164,7 @@ graph TD
 
 1. **`cargo-nextest`**: Process-isolated test runner with automated retries for timing-sensitive async tests ([`.config/nextest.toml`](.config/nextest.toml)).
 2. **`proptest`**: Generates hundreds of randomized variations of durations and state transitions ([`tests/property_tests.rs`](tests/property_tests.rs)).
-3. **`cargo-mutants`**: Injects synthetic mutations into business logic to verify test assertions fail when code is altered ([`mutants.toml`](mutants.toml)).
+3. **`cargo-mutants`**: Injects synthetic mutations into business logic to verify test assertions fail when code is altered ([`.cargo/mutants.toml`](.cargo/mutants.toml)).
 4. **`cargo-llvm-cov`**: Source-based line and branch coverage with strict `--fail-under-lines 95` enforcement in CI.
 5. **`cargo-deny` & `cargo-audit`**: Automatically validates licenses, bans duplicate crate versions, and scans for security vulnerabilities ([`deny.toml`](deny.toml)).
 

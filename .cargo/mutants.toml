@@ -1,4 +1,4 @@
-# mutants.toml
+# .cargo/mutants.toml
 # Configuration for cargo-mutants mutation testing.
 
 # Avoid mutating test files, only mutate source implementation
