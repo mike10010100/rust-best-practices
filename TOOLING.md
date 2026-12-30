@@ -17,10 +17,10 @@ The following tools and configurations are active in the codebase and run automa
 * **`cargo-audit`**: Automatically scans our `Cargo.lock` file against the RustSec Advisory Database to block compilation if any of our dependencies have active security advisories (CVEs) or are yanked.
 
 ### Testing & Verification
-* **[`cargo-nextest`](.config/nextest.toml)**: A modern, process-isolated test runner. Configured with a `retries = 2` profile to handle minor async scheduling delays and keep CI pipelines stable under heavy load.
+* **[`cargo-nextest`](.config/nextest.toml)**: A modern, process-isolated test runner. Configured with `[profile.default]` (`retries = 2`, `fail-fast = true`) to handle minor async/Tokio scheduling jitter in CI, and `[profile.mutants]` (`retries = 0`, `fail-fast = true`) so mutation runs don't waste retries on genuine kills. In CI, always install prebuilt, publicly attested binaries via `taiki-e/install-action` rather than compiling from source with `cargo install`. Because `cargo-nextest` does not execute doctests, always keep `cargo test --doc` alongside it.
 * **[`proptest`](tests/property_tests.rs)**: Property-based testing framework. Generates 500+ random variations of input durations and schedules to verify that type conversions and job scheduling boundaries are mathematically sound.
-* **[`cargo-mutants`](.cargo/mutants.toml)**: Mutation testing framework. Automatically injects logical bugs into our source code to verify that our tests actually fail when code is modified. Configured to run using `nextest` and ignore test files.
-* **`cargo-llvm-cov`**: Generates source-based line and branch coverage using LLVM compiler instrumentation.
+* **[`cargo-mutants`](.cargo/mutants.toml)**: Mutation testing framework. Automatically injects logical bugs into our source code to verify that our tests actually fail when code is modified. **Config path gotcha**: `cargo-mutants` only auto-loads `.cargo/mutants.toml` (a root `mutants.toml` is silently ignored). Configured with `test_tool = "nextest"` and run with `NEXTEST_PROFILE=mutants` so killed mutants fail fast with zero retries.
+* **`cargo-llvm-cov`**: Generates source-based line and branch coverage using LLVM compiler instrumentation. Combine test execution and coverage into a single pass (`cargo llvm-cov clean --workspace`, `cargo llvm-cov nextest --all-features --workspace --lcov --output-path lcov.info`, `cargo llvm-cov report --fail-under-lines 95`) instead of running `nextest` and then re-running the suite under plain `cargo llvm-cov`.
 
 ---
 
@@ -31,12 +31,12 @@ Use these commands to run quality checks on your local machine:
 | Check | Command | Purpose |
 | :--- | :--- | :--- |
 | **Lints & Style** | `cargo clippy --all-targets --all-features -- -D warnings` | Enforce clean code rules |
-| **All Tests** | `cargo test` | Runs unit, integration, and property tests |
-| **Resilient Tests** | `cargo nextest run` | Runs tests using nextest runner |
-| **Coverage** | `cargo llvm-cov` | Generate code coverage metrics |
+| **All Tests** | `cargo nextest run --all-targets --all-features` | Process-isolated unit, integration, and property tests |
+| **Doc-Tests** | `cargo test --doc` | Execute runnable rustdoc examples (`nextest` skips doctests) |
+| **Coverage** | `cargo llvm-cov clean --workspace && cargo llvm-cov nextest --all-features --workspace --lcov --output-path lcov.info && cargo llvm-cov report --fail-under-lines 95` | Single-pass test + coverage gate |
 | **Vulnerabilities** | `cargo audit` | Scan dependencies for CVE advisories |
 | **Governance** | `cargo deny check` | Verify licenses, bans, and sources |
-| **Mutation Testing** | `cargo mutants` | Test the strength of your test suite |
+| **Mutation Testing** | `NEXTEST_PROFILE=mutants cargo mutants` | Test assertion strength with zero-retry `nextest` kills |
 
 ---
 
